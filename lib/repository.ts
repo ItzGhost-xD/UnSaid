@@ -147,40 +147,45 @@ export function dataMode() {
   return isSupabaseConfigured() ? "supabase" : "demo";
 }
 
-export async function listPosts(options: { topic?: string; query?: string; sessionHash?: string } = {}) {
+function listMemoryPosts(options: { topic?: string; query?: string; sessionHash?: string }) {
   const topic = options.topic?.trim();
   const query = options.query?.trim() ?? "";
-  const supabase = getSupabaseAdmin();
-
-  if (!supabase) {
-    let posts = memoryStore.posts
-      .filter((post) => post.status === "published")
-      .map((post) => withMemoryEngagement(post, options.sessionHash));
-    if (topic) posts = posts.filter((post) => post.topic === topic);
-    if (query) {
-      posts = posts
-        .map((post) => ({ post, score: scorePost(post, query) }))
-        .filter(({ score }) => score > 0)
-        .sort((a, b) => b.score - a.score)
-        .map(({ post }) => post);
-    }
-    return posts;
+  let posts = memoryStore.posts
+    .filter((post) => post.status === "published")
+    .map((post) => withMemoryEngagement(post, options.sessionHash));
+  if (topic) posts = posts.filter((post) => post.topic === topic);
+  if (query) {
+    posts = posts
+      .map((post) => ({ post, score: scorePost(post, query) }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(({ post }) => post);
   }
+  return posts;
+}
 
-  let request = supabase.from("posts").select("id,topic,title,happened,helped,wish_known,author_alias,created_at,content_note,tags,status").eq("status", "published");
-  if (topic) request = request.eq("topic", topic);
-  if (query) request = request.textSearch("search_document", query, { type: "websearch", config: "english" });
-  const { data, error } = await request.order("created_at", { ascending: false }).limit(40);
-  if (error) throw new Error(error.message);
+export async function listPosts(options: { topic?: string; query?: string; sessionHash?: string } = {}) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return listMemoryPosts(options);
 
-  const posts = (data ?? []) as DbPost[];
-  const engagement = await loadSupabaseEngagement(posts.map((post) => post.id));
-  return posts.map((post) => mapDbPost(
-    post,
-    engagement.reactions.filter((reaction) => reaction.post_id === post.id),
-    engagement.replies.filter((reply) => reply.post_id === post.id),
-    options.sessionHash,
-  ));
+  try {
+    let request = supabase.from("posts").select("id,topic,title,happened,helped,wish_known,author_alias,created_at,content_note,tags,status").eq("status", "published");
+    if (options.topic?.trim()) request = request.eq("topic", options.topic.trim());
+    if (options.query?.trim()) request = request.textSearch("search_document", options.query.trim(), { type: "websearch", config: "english" });
+    const { data, error } = await request.order("created_at", { ascending: false }).limit(40);
+    if (error) throw new Error(error.message);
+
+    const posts = (data ?? []) as DbPost[];
+    const engagement = await loadSupabaseEngagement(posts.map((post) => post.id));
+    return posts.map((post) => mapDbPost(
+      post,
+      engagement.reactions.filter((reaction) => reaction.post_id === post.id),
+      engagement.replies.filter((reply) => reply.post_id === post.id),
+      options.sessionHash,
+    ));
+  } catch {
+    return listMemoryPosts(options);
+  }
 }
 
 export async function getPost(id: string, sessionHash?: string): Promise<PostDetail | null> {
