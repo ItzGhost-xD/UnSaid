@@ -16,7 +16,14 @@ const animals = [
 ] as const;
 
 function secret() {
-  return process.env.UNSAID_SERVER_SECRET || "unsaid-local-testing-secret";
+  const configuredSecret = process.env.UNSAID_SERVER_SECRET?.trim();
+  if (configuredSecret) return configuredSecret;
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("UNSAID_SERVER_SECRET must be set to a private random value in production.");
+  }
+
+  return "unsaid-local-testing-secret";
 }
 
 export function generateAnonymousAlias() {
@@ -31,4 +38,3 @@ export function generateRecoveryCode() {
 export function hashPrivateValue(value: string) {
   return createHmac("sha256", secret()).update(value).digest("hex");
 }
-
