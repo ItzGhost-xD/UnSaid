@@ -8,3 +8,5 @@ coverage
 researchh.md
 
 .vercel
+
+*.tsbuildinfo
